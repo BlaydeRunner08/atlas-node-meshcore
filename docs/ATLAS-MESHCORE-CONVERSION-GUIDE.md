@@ -26,19 +26,21 @@ The ATLAS hardware can run MeshCore with custom firmware. During development, I 
 
 This section changes the GPS cable so the GPS power, ground, transmit, and receive signals reach the intended connections.
 
-**[PHOTO: ATLAS Node opened, with the GPS module and cable connected]**
+![ATLAS Node opened with GPS module connected, before any changes](images/atlas_node_before.png)
 
 1. Unplug the ATLAS Node. For easier access, disconnect the cable from both the ATLAS board and the GPS module. Note which end and orientation connect to each board. After modification, the cable is directional and cannot be reversed.
 
-   **[PHOTO: Cable disconnected from both boards]**
+![Disconnected GPS wiring harness](images/connector_original.png)
 
 2. On the GPS-module end of the cable, gently lift the small retaining tab for the red wire at the far-left position, then withdraw the wire from the connector housing. A dental pick works well; a sewing needle may also work. With the retaining tab lifted, small forceps or needle-nose pliers can help pull the wire terminal out. Grip the terminal gently and avoid pulling on the insulation. Use light pressure so the retaining tab does not break.
 
-   **[PHOTOS: Tool lifting the retaining tab; red wire partly withdrawn; red wire removed]**
+![Retaining clip](images/connector_retaining_clip.png)
+![Red wire being removed](images/red_wire_removal.png)
+![Red wire full removed](images/red_wire_removed.png)
 
 3. Repeat for the black, green, blue, white, orange, and brown wires. Leave the yellow wire in place.
 
-   **[PHOTO: The seven removed wires]**
+![Seven wires removed](images/wires_removed.png)
 
 4. With the GPS-side connector oriented exactly as shown in the photo, number its positions from left to right, 1 through 8. Move the four active wires to these positions:
 
@@ -49,17 +51,17 @@ This section changes the GPS cable so the GPS power, ground, transmit, and recei
    | 7 | Red | 3.3 V |
    | 8 | Black | Ground |
 
-   **[PHOTO: Black wire being inserted into position 8]**
+![Black wire being inserted](images/wire_insertion.png)
 
 5. Reinsert the unused wire terminals into the remaining connector positions, following the photo. These wires are not connected to active or powered signals on the ATLAS board.
 
 6. Check that the four active wires are fully seated and that their retaining tabs have engaged. Compare the finished connector with the photo. If you have a multimeter, verify continuity from each wire to its intended signal before reconnecting the boards.
 
-   **[PHOTO: Completed cable with the four active wires in place]**
+![Completed GPS wire harness](images/connector_complete.png)
 
 7. Reconnect the cable to the ATLAS board and GPS module in the documented orientation. Do not force the connector. Because the modified cable is not reversible, check the orientation carefully before applying power.
 
-   **[PHOTO: Cable reinstalled at both ends]**
+![ATLAS node re-assembled. Note the wiring harness orientation](images/atlas_node_after.png)
 
 ## 2. Install the MeshCore firmware
 
