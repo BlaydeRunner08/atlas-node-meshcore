@@ -72,7 +72,7 @@ Choose the firmware role before flashing:
 
 For a general explanation of MeshCore roles, see [MeshCore roles explained](https://hexaspot.com/blogs/news/meshcore-roles-explained-companion-repeater-and-room-server).
 
-**[PHOTO: MeshCore network or role diagram]**
+![MeshCore roles](images/meshcore_roles.png)
 
 1. Back up the device before changing firmware. Connect the ATLAS Node to your computer with a USB data cable.
 2. In Google Chrome or Microsoft Edge, open the [MeshCore Flasher](https://meshcore.io/flasher).
@@ -81,11 +81,13 @@ For a general explanation of MeshCore roles, see [MeshCore roles explained](http
    - Repeater: `firmware/ATLAS-MeshCore-repeater-merged.bin`
 4. Click **Flash!**, then select the ATLAS Node’s USB serial port.
 
-   **[PHOTOS: Custom firmware selection; flash page and serial-port selection]**
+![Custom firmware option](images/custom_firmware.png)
+![Flash firmware](images/flash_firmware.png)
+![USB serial selection](images/usb_serial.png)
 
 5. Wait for flashing to finish and for the flasher to report that the device has reset.
 
-   **[PHOTO: Flashing progress or success message]**
+![Flash progress](images/flashing_progress.png)
 
 6. If you installed the Companion firmware, continue to “Set up the Companion.” If you installed the Repeater firmware, leave it powered for a few minutes, then use the [MeshCore configuration site](https://config.meshcore.io) to connect and configure it. Repeater setup is outside the scope of this guide; follow current MeshCore documentation for the configuration steps. Change the default repeater administrator password during setup.
 
@@ -94,6 +96,8 @@ For a general explanation of MeshCore roles, see [MeshCore roles explained](http
 1. Install the MeshCore app from [meshcore.io](https://meshcore.io).
 2. In the app, choose **Connect** and select Bluetooth. Look for a device named `MeshCore-` followed by a short identifier. Select it and enter PIN `123456` when prompted.
 
+![Device list](images/device_list.png)
+![Device list](images/device_pin.png)
    **[PHOTOS: Bluetooth device list and PIN prompt]**
 
    If the node does not appear, wait about a minute for it to start, then refresh the device list. You can also close and reopen the app or power-cycle the node and try again.
@@ -101,14 +105,15 @@ For a general explanation of MeshCore roles, see [MeshCore roles explained](http
 3. If the app appears to time out after PIN entry, close and reopen it, then try connecting again. In testing, a second connection attempt continued to setup without asking for the PIN again.
 4. Follow the Device Setup wizard. Choose a unique node name and the appropriate radio settings for your location and local network.
 
-   **[PHOTO: Choosing an ATLAS node name]**
+![Companion name choice](images/name_choice.png)
 
 5. In **Settings → Position Settings**, enable GPS. GPS is disabled by default in these firmware builds.
 
-   **[PHOTO: Position Settings with GPS enabled]**
+![Enabling GPS](images/gps_enable.png)
 
 6. To check GPS communication, open the command line in Settings and run `gps diag`. Check `sat` for the number of satellites being tracked and `fix` for the fix state. A `fix` value of `1` indicates that the module has a position fix. It may take time to acquire a fix, especially indoors or with a limited view of the sky.
 
+![GPS diag output](images/gps_diag.png)
    **[PHOTO: `gps diag` output showing satellite and fix values]**
 
 ## Build the firmware yourself
