@@ -37,3 +37,11 @@ The repeater image has the default administrator password `password`; change it 
 Both builds completed successfully on December 2, 2026. The companion GPS UART fix was then exercised on the user’s device; the reported diagnostic included `ub:54961`, `ok:1166`, `bad:3`, `sat:4`, and `fix:1`.
 
 SHA-256 checksums for the supplied images are in [`SHA256SUMS.txt`](SHA256SUMS.txt). Source license information is retained in `source/license.txt`.
+
+## Licensing
+
+ATLAS-specific firmware configuration, board files, and original code changes are licensed under the MIT License; see [LICENSE-MIT](LICENSE-MIT). Project-authored documentation and photographs in the root README and `docs/` are licensed under CC BY 4.0; see [docs/LICENSE-CC-BY-4.0.md](docs/LICENSE-CC-BY-4.0.md). Upstream MeshCore source and other third-party components retain their own licenses and notices, including `source/license.txt`. The firmware binaries combine these components and are subject to all applicable license terms.
+
+## AI Assistance
+
+An AI coding assistant helped analyze the upstream source, as well as develop ATLAS-specific firmware changes. AI-generated suggestions can be incomplete or incorrect. The firmware was built and key GPS functions were tested on ATLAS units, but users should verify the wiring, firmware behavior, and local radio requirements for their own setup before use.
