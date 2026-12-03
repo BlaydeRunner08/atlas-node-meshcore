@@ -2,6 +2,10 @@
 
 This kit contains the full MeshCore source tree used for the ATLAS port, the ATLAS target files and local source fixes, build instructions, resolved dependency versions, and the two merged ESP32-S3 firmware images.
 
+## Convert an ATLAS Node
+
+Follow the [ATLAS MeshCore conversion guide](docs/ATLAS-MESHCORE-CONVERSION-GUIDE.md) to rewire the GPS cable and install the Companion or Repeater firmware.
+
 ## Firmware images
 
 | Image | Role | Enabled connection methods |
