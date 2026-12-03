@@ -7,7 +7,7 @@ the Creative Commons Attribution 4.0 International license (CC BY 4.0).
 You may share and adapt this material, including for commercial purposes, as
 long as you provide appropriate attribution, link to the license, and indicate
 if you made changes. Suggested attribution: **ATLAS MeshCore project
-contributors, “ATLAS Node MeshCore Conversion Guide,” [link to this repository]**.
+contributors, “ATLAS Node MeshCore Conversion Guide,” [link to this repository](https://github.com/BlaydeRunner08/atlas-node-meshcore)]**.
 
 The full license terms are available at:
 https://creativecommons.org/licenses/by/4.0/legalcode
