@@ -98,7 +98,6 @@ For a general explanation of MeshCore roles, see [MeshCore roles explained](http
 
 ![Device list](images/device_list.png)
 ![Device list](images/device_pin.png)
-   **[PHOTOS: Bluetooth device list and PIN prompt]**
 
    If the node does not appear, wait about a minute for it to start, then refresh the device list. You can also close and reopen the app or power-cycle the node and try again.
 
