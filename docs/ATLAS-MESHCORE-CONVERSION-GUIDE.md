@@ -114,7 +114,6 @@ For a general explanation of MeshCore roles, see [MeshCore roles explained](http
 6. To check GPS communication, open the command line in Settings and run `gps diag`. Check `sat` for the number of satellites being tracked and `fix` for the fix state. A `fix` value of `1` indicates that the module has a position fix. It may take time to acquire a fix, especially indoors or with a limited view of the sky.
 
 ![GPS diag output](images/gps_diag.png)
-   **[PHOTO: `gps diag` output showing satellite and fix values]**
 
 ## Build the firmware yourself
 
