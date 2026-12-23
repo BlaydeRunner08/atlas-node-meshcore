@@ -1,58 +1,35 @@
-# Build instructions
+# Build ATLAS MeshCore 1.19.0
 
-These steps rebuild both ATLAS firmware images from the included source tree. They are written for macOS and use PlatformIO's own esptool package; installing `esptool` separately is not needed.
+The full source tree in `source/` already includes the ATLAS changes and [SX1262 AGC backport](../upstream-3824.patch).
 
-## 1. Install a supported Python and PlatformIO
-
-Use a current Python 3 installation. The builds in this kit were made with PlatformIO Core 6.2.0.
-
-From Terminal, change into the extracted kit's `source` directory, then create an isolated environment:
+From the repository root on macOS, using Python 3.14 and PlatformIO Core 6.2.0:
 
 ```sh
-cd /path/to/ATLAS-MeshCore-Rebuild-Kit/source
+cd source
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
 python -m pip install platformio==6.2.0
-pio --version
+pio run -e ATLAS_companion_radio_ble -t mergebin
+# To rebuild the existing Repeater separately:
+pio run -e ATLAS_repeater -t mergebin
 ```
 
-The last command should report PlatformIO Core 6.2.0. If `python3` points to an old system Python, install a newer Python first and repeat these commands. The earlier ATLAS attempt using Python 3.8 encountered a `cryptography` build failure; this kit was rebuilt with a newer Python environment.
+The two images appear under `.pio/build/<environment>/firmware-merged.bin`. They target a 4 MB ESP32-S3 and flash at offset `0x0`. Build timestamps and dependency resolution can change the rebuilt hashes. See the [resolved dependencies](RESOLVED-DEPENDENCIES.md) for the package versions used for this build.
 
-## 2. Build the companion image
+## First boot checks
 
-From the `source` directory, with the virtual environment activated:
+- Confirm the firmware reports 1.19.0 and use `get tx` to check the saved power. A fresh setup starts at 17 dBm. Exercise sending and receiving before stepping up the power.
+- On both roles, use `gps diag` for serial and parser counters, then `gps fix` outdoors. Enable GPS first if needed. The Repeater provides `gps on` over its CLI.
+- For USB, close other serial clients. Connect to the Companion with a USB-capable MeshCore web client. Connect to the Repeater with the MeshCore configurator or a 115200 baud terminal and try `ver`. Compare the time to the first response after a cold boot with the time when reopening the port after startup. The Companion uses framed serial. The Repeater exposes a text console.
 
-```sh
-mkdir -p outputs
-MERGED_BIN_PATH="$PWD/outputs/ATLAS-MeshCore-companion-USB-BLE-WiFi-merged.bin" pio run -e ATLAS_companion_radio_ble -t mergebin
-```
+To verify this update on hardware, send a LoRa packet and check that the red LED lights during TX and goes dark afterward. Set an allowed TX power different from 17 dBm, confirm with `get tx`, fully power-cycle, then run `get tx` again before changing anything in the app. Repeat with the other role if applicable.
 
-The environment enables USB serial, BLE (PIN `123456`), Wi-Fi TCP, and GPS. The Wi-Fi interface is compiled in; configure network credentials after connecting. GPS uses ESP TX GPIO43, ESP RX GPIO44, and 9600 baud. The source fixes the ESP32 Arduino `setPins()` argument order, so it receives on GPIO44 and transmits on GPIO43. `gps diag` is available through the companion CLI command path.
+## Companion storage and wireless checks
 
-## 3. Build the repeater image
+With the Companion connected in the app, use these CLI commands:
 
-```sh
-MERGED_BIN_PATH="$PWD/outputs/ATLAS-MeshCore-repeater-merged.bin" pio run -e ATLAS_repeater -t mergebin
-```
+- `get storage` shows capacity, percentage used, and save errors. Check it before and after importing contacts. Reboot to confirm changes persist.
+- `get atlas.rf` reports BLE advertising and default controller enums, the negotiated supervision timeout if reported by the phone, and the Wi-Fi cap when available. Enum `15` is the SDK's highest BLE setting (`ESP_PWR_LVL_P21`), which is a request rather than measured RF output.
+- `get wifi.enabled` should show `0` after a clean flash. To opt in, configure a network, run `set wifi.enabled 1`, then reboot.
 
-The repeater uses the same LoRa and GPS GPIO mapping. GPS support is compiled in and the boot-time GPS detection gate is bypassed so GPS controls are exposed; the stored GPS preference may still be off. Use `gps on` followed by `gps diag` in the USB CLI or repeater configuration console. The default repeater administrator password is `password`; change it during setup.
-
-## 4. Confirm the output
-
-PlatformIO reports a successful build and writes merged images to the paths given by `MERGED_BIN_PATH`. The merged image includes the bootloader, partition table, boot app, and application image, and is ready to flash at offset `0x0`.
-
-Compare rebuilt binaries with the supplied firmware using:
-
-```sh
-shasum -a 256 outputs/ATLAS-MeshCore-companion-USB-BLE-WiFi-merged.bin
-shasum -a 256 outputs/ATLAS-MeshCore-repeater-merged.bin
-```
-
-Exact hashes can vary if PlatformIO resolves newer versions for dependencies specified with version ranges. [`RESOLVED-DEPENDENCIES.md`](RESOLVED-DEPENDENCIES.md) records the versions used for the supplied images.
-
-## 5. Flash and configure
-
-The user handles flashing. In the MeshCore flasher, choose **Custom Firmware** and select the merged `.bin` for the desired role. Preserve a full-flash backup. Avoid **Full Erase** if you want to retain the current identity and settings. A role switch changes the firmware role, not the physical wiring.
-
-After flashing the repeater image, connect through USB and use `gps on` then `gps diag`. Set the repeater's advertised location in configuration if it should advertise a fixed site location. A GPS fix does not appear instantly after boot; allow time under open sky.
+Before publishing, test app export/import, interrupted and low-space saves, and reconnect behavior with the phones you use. The [conversion guide](ATLAS-MESHCORE-CONVERSION-GUIDE.md#back-up-in-the-app-before-upgrading) describes the one-time erase.

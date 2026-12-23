@@ -1,0 +1,96 @@
+From 5c2e3c099adf317623be5e7b07424e1a2281c295 Mon Sep 17 00:00:00 2001
+From: ahalekelly <7078138+ahalekelly@users.noreply.github.com>
+Date: Wed, 11 Nov 2026 21:50:52 -0800
+Subject: [PATCH] Prevent SX1262 AGC lockup on all boards
+
+---
+ src/helpers/radiolib/CustomSX1262.h        | 22 +++++++++++++++-------
+ src/helpers/radiolib/CustomSX1262Wrapper.h |  2 +-
+ src/helpers/radiolib/SX126xReset.h         |  6 ------
+ variants/ebyte_eora_s3/target.cpp          |  1 +
+ 4 files changed, 17 insertions(+), 14 deletions(-)
+
+diff --git a/src/helpers/radiolib/CustomSX1262.h b/src/helpers/radiolib/CustomSX1262.h
+index b4ee6c97aa2..b6079d6ca3e 100644
+--- a/src/helpers/radiolib/CustomSX1262.h
++++ b/src/helpers/radiolib/CustomSX1262.h
+@@ -3,6 +3,10 @@
+ #include <RadioLib.h>
+ #include "MeshCore.h"
+ 
++#ifndef SX126X_REGISTER_PATCH
++  #define SX126X_REGISTER_PATCH 1
++#endif
++
+ class CustomSX1262 : public SX1262 {
+   uint32_t _preambleMillis = 66;
+   uint32_t _maxPayloadMillis = 3934;
+@@ -87,19 +91,23 @@ class CustomSX1262 : public SX1262 {
+       setRfSwitchPins(SX126X_RXEN, SX126X_TXEN);
+   #endif 
+ 
+-  // for improved RX with Heltec v4
+-  #ifdef SX126X_REGISTER_PATCH
+-    uint8_t r_data = 0;
+-    readRegister(0x8B5, &r_data, 1);
+-    r_data |= 0x01;
+-    writeRegister(0x8B5, &r_data, 1);
+-  #endif
++      applyAgcLockupFix();
+ 
+       MESH_DEBUG_PRINTLN("SX1262 status=0x%02X device_errors=0x%04X", getStatus(), getDeviceErrors());
+ 
+       return true;  // success
+     }
+ 
++    // Prevent AGC lockup under strong off-channel interference. Build with -D SX126X_REGISTER_PATCH=0 to disable.
++    void applyAgcLockupFix() {
++    #if SX126X_REGISTER_PATCH
++      uint8_t r_data = 0;
++      readRegister(0x8B5, &r_data, 1);
++      r_data |= 0x01;
++      writeRegister(0x8B5, &r_data, 1);
++    #endif
++    }
++
+     int16_t startReceive() override {
+       // include the PREAMBLE_DETECTED irq bit in reported flags
+       return SX1262::startReceive(RADIOLIB_SX126X_RX_TIMEOUT_INF, RADIOLIB_IRQ_RX_DEFAULT_FLAGS | (1UL << RADIOLIB_IRQ_PREAMBLE_DETECTED), RADIOLIB_IRQ_RX_DEFAULT_MASK, 0);
+diff --git a/src/helpers/radiolib/CustomSX1262Wrapper.h b/src/helpers/radiolib/CustomSX1262Wrapper.h
+index cf393200818..8f51b253914 100644
+--- a/src/helpers/radiolib/CustomSX1262Wrapper.h
++++ b/src/helpers/radiolib/CustomSX1262Wrapper.h
+@@ -54,5 +54,5 @@ class CustomSX1262Wrapper : public RadioLibWrapper {
+     return ((CustomSX1262 *)_radio)->getRxBoostedGainMode();
+   }
+ 
+-  void doResetAGC() override { sx126xResetAGC((SX126x *)_radio, getRxBoostedGainMode()); }
++  void doResetAGC() override { sx126xResetAGC((SX126x *)_radio, getRxBoostedGainMode()); ((CustomSX1262 *)_radio)->applyAgcLockupFix(); }
+ };
+diff --git a/src/helpers/radiolib/SX126xReset.h b/src/helpers/radiolib/SX126xReset.h
+index bce84191cc0..93d4da56b87 100644
+--- a/src/helpers/radiolib/SX126xReset.h
++++ b/src/helpers/radiolib/SX126xReset.h
+@@ -27,10 +27,4 @@ inline void sx126xResetAGC(SX126x* radio, bool rx_boost_gain) {
+ #endif
+   // always reapply: the gain may have been changed at runtime even when no build default is set
+   radio->setRxBoostedGainMode(rx_boost_gain);
+-#ifdef SX126X_REGISTER_PATCH
+-  uint8_t r_data = 0;
+-  radio->readRegister(0x8B5, &r_data, 1);
+-  r_data |= 0x01;
+-  radio->writeRegister(0x8B5, &r_data, 1);
+-#endif
+ }
+diff --git a/variants/ebyte_eora_s3/target.cpp b/variants/ebyte_eora_s3/target.cpp
+index 91d851ff3e2..043fbb0ece0 100644
+--- a/variants/ebyte_eora_s3/target.cpp
++++ b/variants/ebyte_eora_s3/target.cpp
+@@ -61,6 +61,7 @@ bool radio_init() {
+   radio.setRxBoostedGainMode(SX126X_RX_BOOSTED_GAIN);
+ #endif
+ 
++  radio.applyAgcLockupFix();
+   return true;  // success
+ }
+ 

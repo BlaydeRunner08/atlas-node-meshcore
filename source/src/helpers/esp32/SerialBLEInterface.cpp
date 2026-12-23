@@ -1,5 +1,8 @@
 #include "SerialBLEInterface.h"
 #include "esp_mac.h"
+#ifdef ATLAS_BLE_SUPERVISION_TIMEOUT
+#include <atomic>
+#endif
 
 // See the following for generating UUIDs:
 // https://www.uuidgenerator.net/
@@ -9,6 +12,18 @@
 #define CHARACTERISTIC_UUID_TX "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
 
 #define ADVERT_RESTART_DELAY  1000   // millis
+
+#ifdef ATLAS_BLE_SUPERVISION_TIMEOUT
+// Report the phone's negotiated timeout after a successful GAP update.
+static std::atomic<int> atlas_ble_timeout_ms{0};
+int atlasBleSupervisionTimeoutMs() { return atlas_ble_timeout_ms.load(); }
+
+static void atlasBleGapEvent(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t* param) {
+  if (event == ESP_GAP_BLE_UPDATE_CONN_PARAMS_EVT && param->update_conn_params.status == ESP_BT_STATUS_SUCCESS) {
+    atlas_ble_timeout_ms.store(param->update_conn_params.timeout * 10);
+  }
+}
+#endif
 
 void SerialBLEInterface::begin(const char* prefix, char* name, uint32_t pin_code) {
   _pin_code = pin_code;
@@ -25,6 +40,17 @@ void SerialBLEInterface::begin(const char* prefix, char* name, uint32_t pin_code
 
   // Create the BLE Device
   BLEDevice::init(dev_name);
+#ifdef ATLAS_BLE_TX_POWER_LEVEL
+  const auto tx_power = static_cast<esp_power_level_t>(ATLAS_BLE_TX_POWER_LEVEL);
+  const esp_err_t default_result = esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, tx_power);
+  const esp_err_t adv_result = esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, tx_power);
+  if (default_result != ESP_OK || adv_result != ESP_OK) {
+    BLE_DEBUG_PRINTLN("ATLAS BLE power request failed: default=%d adv=%d", default_result, adv_result);
+  }
+#endif
+#ifdef ATLAS_BLE_SUPERVISION_TIMEOUT
+  BLEDevice::setCustomGapHandler(atlasBleGapEvent);
+#endif
   BLEDevice::setSecurityCallbacks(this);
   BLEDevice::setMTU(MAX_FRAME_SIZE);
 
@@ -95,6 +121,19 @@ void SerialBLEInterface::onConnect(BLEServer* pServer) {
 void SerialBLEInterface::onConnect(BLEServer* pServer, esp_ble_gatts_cb_param_t *param) {
   BLE_DEBUG_PRINTLN("onConnect(), conn_id=%d, mtu=%d", param->connect.conn_id, pServer->getPeerMTU(param->connect.conn_id));
   last_conn_id = param->connect.conn_id;
+#ifdef ATLAS_BLE_SUPERVISION_TIMEOUT
+  atlas_ble_timeout_ms.store(0);
+  esp_ble_conn_update_params_t requested{};
+  memcpy(requested.bda, param->connect.remote_bda, sizeof(requested.bda));
+  requested.min_int = 24; // 30 ms, in 1.25 ms units
+  requested.max_int = 36; // 45 ms
+  requested.latency = 0;
+  requested.timeout = ATLAS_BLE_SUPERVISION_TIMEOUT; // 10 ms units
+  const esp_err_t result = esp_ble_gap_update_conn_params(&requested);
+  if (result != ESP_OK) {
+    BLE_DEBUG_PRINTLN("ATLAS BLE connection parameter request failed: %d", result);
+  }
+#endif
 }
 
 void SerialBLEInterface::onMtuChanged(BLEServer* pServer, esp_ble_gatts_cb_param_t* param) {
@@ -103,6 +142,9 @@ void SerialBLEInterface::onMtuChanged(BLEServer* pServer, esp_ble_gatts_cb_param
 
 void SerialBLEInterface::onDisconnect(BLEServer* pServer) {
   BLE_DEBUG_PRINTLN("onDisconnect()");
+#ifdef ATLAS_BLE_SUPERVISION_TIMEOUT
+  atlas_ble_timeout_ms.store(0);
+#endif
   deviceConnected = false;
   if (_isEnabled) {
     adv_restart_time = millis() + ADVERT_RESTART_DELAY;

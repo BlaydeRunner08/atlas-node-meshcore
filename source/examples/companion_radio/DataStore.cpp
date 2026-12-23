@@ -1,5 +1,8 @@
 #include <Arduino.h>
 #include "DataStore.h"
+#ifdef ATLAS_COMPANION_STORAGE
+#include <new>
+#endif
 
 #if defined(EXTRAFS) || defined(QSPIFLASH)
   #define MAX_BLOBRECS 100
@@ -189,7 +192,80 @@ bool DataStore::saveMainIdentity(const mesh::LocalIdentity &identity) {
   return identity_store.save("_main", identity);
 }
 
+#ifdef ATLAS_COMPANION_STORAGE
+namespace {
+constexpr char PREFS_FILE[] = "/prefs.json";
+constexpr char PREFS_STAGE[] = "/prefs.tmp";
+constexpr char PREFS_BACKUP[] = "/prefs.bak";
+constexpr char CONTACTS_FILE[] = "/contacts3";
+constexpr char CONTACTS_STAGE[] = "/contacts.tmp";
+constexpr char CONTACTS_BACKUP[] = "/contacts.bak";
+
+class CheckedWriter : public Stream {
+ public:
+  explicit CheckedWriter(File& file) : file(file) {}
+  size_t write(uint8_t value) override { return write(&value, 1); }
+  size_t write(const uint8_t* data, size_t size) override {
+    if (failed) return 0;
+    const size_t written = file.write(data, size);
+    bytes += written;
+    failed = written != size;
+    return written;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override { file.flush(); }
+
+  size_t bytes = 0;
+  bool failed = false;
+
+ private:
+  File& file;
+};
+
+template<class Write>
+bool replaceAtlasFile(FILESYSTEM* fs, const char* path, const char* stage,
+                      const char* backup, Write write) {
+  File file = openWrite(fs, stage);
+  if (!file) return false;
+  CheckedWriter output(file);
+  const bool complete = write(output);
+  output.flush();
+  file.close();
+
+  File check = fs->open(stage, "r");
+  const bool valid = complete && !output.failed && check && check.size() == output.bytes;
+  check.close();
+  if (!valid) {
+    fs->remove(stage);
+    return false;
+  }
+
+  if (fs->exists(path)) {
+    if (fs->exists(backup) && !fs->remove(backup)) return false;
+    if (!fs->rename(path, backup)) return false;
+  }
+  if (!fs->rename(stage, path)) {
+    if (fs->exists(backup) && !fs->exists(path)) fs->rename(backup, path);
+    return false;
+  }
+  if (fs->exists(backup)) fs->remove(backup);
+  return true;
+}
+} // namespace
+#endif
+
 void DataStore::loadPrefs(NodePrefs& prefs) {
+#ifdef ATLAS_COMPANION_STORAGE
+  if (_fs->exists(PREFS_BACKUP) && !_fs->exists(PREFS_FILE)) {
+    if (!_fs->rename(PREFS_BACKUP, PREFS_FILE)) {
+      File backup = openRead(_fs, PREFS_BACKUP);
+      if (backup) prefs.loadSerial(backup);
+      return;
+    }
+  }
+#endif
   if (_fs->exists("/prefs.json")) {
     File file = openRead(_fs, "/prefs.json");
     if (file) {
@@ -247,6 +323,10 @@ void DataStore::loadPrefsInt(const char *filename, NodePrefs& _prefs) {
 }
 
 bool DataStore::savePrefs(NodePrefs& _prefs) {
+#ifdef ATLAS_COMPANION_STORAGE
+  return replaceAtlasFile(_fs, PREFS_FILE, PREFS_STAGE, PREFS_BACKUP,
+                         [&](Stream& stream) { return _prefs.saveSerial(stream); });
+#else
   File file = openWrite(_fs, "/prefs.json");
   if (file) {
     bool success = _prefs.saveSerial(file);
@@ -254,10 +334,14 @@ bool DataStore::savePrefs(NodePrefs& _prefs) {
     return success;
   }
   return false;
+#endif
 }
 
 void DataStore::loadContacts(DataStoreHost* host) {
-File file = openRead(_getContactsChannelsFS(), "/contacts3");
+  File file = openRead(_getContactsChannelsFS(), "/contacts3");
+#ifdef ATLAS_COMPANION_STORAGE
+  if (!file) file = openRead(_getContactsChannelsFS(), CONTACTS_BACKUP);
+#endif
     if (file) {
       bool full = false;
       while (!full) {
@@ -287,9 +371,8 @@ File file = openRead(_getContactsChannelsFS(), "/contacts3");
     }
 }
 
-void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c)) {
-  File file = openWrite(_getContactsChannelsFS(), "/contacts3");
-  if (file) {
+bool DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c)) {
+  auto writeContacts = [&](Stream& file) {
     uint32_t idx = 0;
     ContactInfo c;
     uint8_t unused = 0;
@@ -312,12 +395,22 @@ void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
       success = success && (file.write((uint8_t *)&c.gps_lat, 4) == 4);
       success = success && (file.write((uint8_t *)&c.gps_lon, 4) == 4);
 
-      if (!success) break; // write failed
+      if (!success) return false;
 
       idx++;  // advance to next contact
     }
-    file.close();
-  }
+    return true;
+  };
+#ifdef ATLAS_COMPANION_STORAGE
+  return replaceAtlasFile(_getContactsChannelsFS(), CONTACTS_FILE, CONTACTS_STAGE,
+                          CONTACTS_BACKUP, writeContacts);
+#else
+  File file = openWrite(_getContactsChannelsFS(), "/contacts3");
+  if (!file) return false;
+  const bool success = writeContacts(file);
+  file.close();
+  return success;
+#endif
 }
 
 void DataStore::loadChannels(DataStoreHost* host) {

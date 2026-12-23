@@ -5,6 +5,16 @@
 #include <WiFi.h>
 #endif
 #include <Mesh.h>
+#if defined(ATLAS_NODE) && defined(ENABLE_WIFI_INTERFACE)
+#include <esp_bt.h>
+#include <esp_wifi.h>
+#ifdef ATLAS_COMPANION_STORAGE
+#include <SPIFFS.h>
+#endif
+#ifdef ATLAS_BLE_SUPERVISION_TIMEOUT
+int atlasBleSupervisionTimeoutMs();
+#endif
+#endif
 
 #define CMD_APP_START                 1
 #define CMD_SEND_TXT_MSG              2
@@ -151,6 +161,12 @@
 #define AUTO_ADD_SENSOR           (1 << 4)  // 0x10 - auto-add Sensor (ADV_TYPE_SENSOR)
 
 void MyMesh::writeOKFrame() {
+#ifdef ATLAS_COMPANION_STORAGE
+  if (command_save_failed) {
+    writeErrFrame(ERR_CODE_FILE_IO_ERROR);
+    return;
+  }
+#endif
   uint8_t buf[1];
   buf[0] = RESP_CODE_OK;
   _serial->writeFrame(buf, 1);
@@ -202,6 +218,7 @@ void MyMesh::updateContactFromFrame(ContactInfo &contact, uint32_t& last_mod, co
   memcpy(contact.out_path, &frame[i], MAX_PATH_SIZE);
   i += MAX_PATH_SIZE;
   memcpy(contact.name, &frame[i], 32);
+  contact.name[sizeof(contact.name) - 1] = 0;   // the app is not trusted to NUL-terminate
   i += 32;
   memcpy(&contact.last_advert_timestamp, &frame[i], 4);
   i += 4;
@@ -341,7 +358,7 @@ uint8_t MyMesh::getAutoAddMaxHops() const {
 
 void MyMesh::onContactOverwrite(const uint8_t* pub_key) {
     _store->deleteBlobByKey(pub_key, PUB_KEY_SIZE); // delete from storage
-  if (_serial->isConnected()) {
+  if (_serial && _serial->isConnected()) {
     out_frame[0] = PUSH_CODE_CONTACT_DELETED;
     memcpy(&out_frame[1], pub_key, PUB_KEY_SIZE);
     _serial->writeFrame(out_frame, 1 + PUB_KEY_SIZE);
@@ -349,7 +366,7 @@ void MyMesh::onContactOverwrite(const uint8_t* pub_key) {
 }
 
 void MyMesh::onContactsFull() {
-  if (_serial->isConnected()) {
+  if (_serial && _serial->isConnected()) {
     out_frame[0] = PUSH_CODE_CONTACTS_FULL;
     _serial->writeFrame(out_frame, 1);
   }
@@ -390,20 +407,6 @@ void MyMesh::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path
   if (_listener) _listener->onDiscoveredContact(contact, is_new, path_len, path);
 
   if (!is_new) dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY); // only schedule lazy write for contacts that are in contacts[]
-}
-
-static int sort_by_recent(const void *a, const void *b) {
-  return ((AdvertPath *) b)->recv_timestamp - ((AdvertPath *) a)->recv_timestamp;
-}
-
-int MyMesh::getRecentlyHeard(AdvertPath dest[], int max_num) {
-  if (max_num > ADVERT_PATH_TABLE_SIZE) max_num = ADVERT_PATH_TABLE_SIZE;
-  qsort(advert_paths, ADVERT_PATH_TABLE_SIZE, sizeof(advert_paths[0]), sort_by_recent);
-
-  for (int i = 0; i < max_num; i++) {
-    dest[i] = advert_paths[i];
-  }
-  return max_num;
 }
 
 void MyMesh::onContactPathUpdated(const ContactInfo &contact) {
@@ -914,6 +917,9 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
   send_unscoped = false;
 
   // defaults
+#ifdef ATLAS_COMPANION_STORAGE
+  _prefs.wifi_enabled = 0;
+#endif
   _prefs.airtime_factor = 1.0;
   _prefs.tx_delay_factor = 0.5f;
   _prefs.direct_tx_delay_factor = 0.2f;
@@ -923,7 +929,11 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
   _prefs.bw = LORA_BW;
   _prefs.cr = LORA_CR;
   _prefs.tx_power_dbm = LORA_TX_POWER;
-  _prefs.gps_enabled = 0;       // GPS disabled by default
+#ifdef COMPANION_DEFAULT_GPS_ENABLED
+  _prefs.gps_enabled = COMPANION_DEFAULT_GPS_ENABLED;
+#else
+  _prefs.gps_enabled = 0;
+#endif
   _prefs.gps_interval = 0;      // No automatic GPS updates by default
   _prefs.radio_fem_rxgain = 1;
 #ifdef RADIO_FEM_TXGAIN
@@ -978,6 +988,9 @@ void MyMesh::begin() {
 
   // load persisted prefs
   _store->loadPrefs(_prefs);
+#ifdef ATLAS_NODE
+  _prefs.tx_power_dbm = atlasLoadTxPower(_prefs.tx_power_dbm);
+#endif
   sensors.node_lat = _prefs.node_lat;
   sensors.node_lon = _prefs.node_lon;
 
@@ -993,6 +1006,8 @@ void MyMesh::begin() {
   _prefs.tx_power_dbm = constrain(_prefs.tx_power_dbm, -9, MAX_LORA_TX_POWER);
   _prefs.gps_enabled = constrain(_prefs.gps_enabled, 0, 1);  // Ensure boolean 0 or 1
   _prefs.gps_interval = constrain(_prefs.gps_interval, 0, 86400);  // Max 24 hours
+  _prefs.adc_multiplier = constrain(_prefs.adc_multiplier, 0.0f, 10.0f);
+  if (!board.setAdcMultiplier(_prefs.adc_multiplier)) _prefs.adc_multiplier = 0.0f;
 
   _active_ble_pin = _prefs.ble_pin;
 
@@ -1053,6 +1068,9 @@ void MyMesh::startInterface(BaseSerialInterface &serial) {
 }
 
 void MyMesh::handleCmdFrame(size_t len) {
+#ifdef ATLAS_COMPANION_STORAGE
+  command_save_failed = false;
+#endif
   if (cmd_frame[0] == CMD_DEVICE_QUERY && len >= 2) { // sent when app establishes connection
     app_target_ver = cmd_frame[1];                    // which version of protocol does app understand
 
@@ -1175,7 +1193,9 @@ void MyMesh::handleCmdFrame(size_t len) {
                         ? ERR_CODE_NOT_FOUND
                         : ERR_CODE_UNSUPPORTED_CMD); // unknown recipient, or unsupported TXT_TYPE_*
     }
-  } else if (cmd_frame[0] == CMD_SEND_CHANNEL_TXT_MSG) { // send GroupChannel text msg
+  } else if (cmd_frame[0] == CMD_SEND_CHANNEL_TXT_MSG && len >= 7) { // send GroupChannel text msg
+    // 7 = code, txt_type, channel_idx and the 4 byte timestamp; the text may be empty.
+    // Without this the text length below is computed as len - 7 and turns negative.
     int i = 1;
     uint8_t txt_type = cmd_frame[i++]; // should be TXT_TYPE_PLAIN
     uint8_t channel_idx = cmd_frame[i++];
@@ -1458,10 +1478,20 @@ void MyMesh::handleCmdFrame(size_t len) {
       writeErrFrame(ERR_CODE_ILLEGAL_ARG);
     }
   } else if (cmd_frame[0] == CMD_SET_RADIO_TX_POWER) {
+    if (len < 2) {
+      writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+      return;
+    }
     int8_t power = (int8_t)cmd_frame[1];
     if (power < -9 || power > MAX_LORA_TX_POWER) {
       writeErrFrame(ERR_CODE_ILLEGAL_ARG);
     } else {
+#ifdef ATLAS_NODE
+      if (!atlasSaveTxPower(power)) {
+        writeErrFrame(ERR_CODE_FILE_IO_ERROR);
+        return;
+      }
+#endif
       _prefs.tx_power_dbm = power;
       savePrefs();
       radio_driver.setTxPower(_prefs.tx_power_dbm);
@@ -1511,7 +1541,12 @@ void MyMesh::handleCmdFrame(size_t len) {
     }
   } else if (cmd_frame[0] == CMD_REBOOT && memcmp(&cmd_frame[1], "reboot", 6) == 0) {
     if (dirty_contacts_expiry) { // is there are pending dirty contacts write needed?
-      saveContacts();
+      if (!saveContacts()) {
+#ifdef ATLAS_COMPANION_STORAGE
+        writeErrFrame(ERR_CODE_FILE_IO_ERROR);
+        return;
+#endif
+      }
     }
     board.reboot();
   } else if (cmd_frame[0] == CMD_GET_BATT_AND_STORAGE) {
@@ -2066,8 +2101,12 @@ static bool save_filter(const ContactInfo& c) {
   return c.type != ADV_TYPE_NONE;   // don't save the transient/anon entries
 }
 
-void MyMesh::saveContacts() {
-  _store->saveContacts(this, save_filter);
+bool MyMesh::saveContacts() {
+  const bool success = _store->saveContacts(this, save_filter);
+#ifdef ATLAS_COMPANION_STORAGE
+  contacts_save_failed = !success;
+#endif
+  return success;
 }
 
 void MyMesh::enterCLIRescue() {
@@ -2076,7 +2115,23 @@ void MyMesh::enterCLIRescue() {
   Serial.println("========= CLI Rescue =========");
 }
 
+#ifdef ATLAS_COMPANION_STORAGE
 bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char* reply) {
+  command_save_failed = false;
+  const bool handled = handleCommandImpl(command, sender_timestamp, reply);
+  if (command_save_failed) {
+    while (*command == ' ') ++command;
+    const size_t prefix = strlen(command) > 4 && command[2] == '|' ? 3 : 0;
+    strcpy(reply + prefix, "Error: preferences save failed");
+    return true;
+  }
+  return handled;
+}
+
+bool MyMesh::handleCommandImpl(const char* command, uint32_t sender_timestamp, char* reply) {
+#else
+bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char* reply) {
+#endif
   while (*command == ' ') command++; // skip leading spaces
 
   if (strlen(command) > 4 && command[2] == '|') { // optional prefix (for companion radio CLI)
@@ -2090,6 +2145,45 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
     if (_prefs.getRadioPrefs()->isDirty()) { savePrefs(); }
     return true;
   }
+
+  if (_prefs.getGpsPrefs()->handleCommand(command, sensors, reply)) {
+    if (_prefs.getGpsPrefs()->isDirty()) { savePrefs(); }
+    return true;
+  }
+
+#if defined(ATLAS_NODE) && defined(ENABLE_WIFI_INTERFACE)
+  if (strcmp(command, "get atlas.rf") == 0) {
+    int8_t wifi_power = 0;
+    char wifi[24] = "unavailable";
+    if (esp_wifi_get_max_tx_power(&wifi_power) == ESP_OK) {
+      snprintf(wifi, sizeof(wifi), "%.2f dBm", wifi_power / 4.0);
+    }
+    char timeout[24] = "unknown";
+#ifdef ATLAS_BLE_SUPERVISION_TIMEOUT
+    const int timeout_ms = atlasBleSupervisionTimeoutMs();
+    if (timeout_ms > 0) snprintf(timeout, sizeof(timeout), "%d ms", timeout_ms);
+#endif
+    snprintf(reply, 120, "> BLE adv:%d default:%d, timeout:%s, Wi-Fi cap:%s",
+             static_cast<int>(esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_ADV)),
+             static_cast<int>(esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_DEFAULT)), timeout, wifi);
+    return true;
+  }
+#endif
+
+#ifdef ATLAS_COMPANION_STORAGE
+  if (strcmp(command, "get storage") == 0) {
+    const uint32_t used = SPIFFS.usedBytes();
+    const uint32_t total = SPIFFS.totalBytes();
+    const uint32_t pct = total ? used * 100 / total : 0;
+    const char* status = !total ? "unavailable" : pct >= 75 ? "CRITICAL" : pct >= 70 ? "LOW" : "OK";
+    snprintf(reply, 120, "> Storage %lu/%lu KiB (%lu%%) %s%s%s",
+             static_cast<unsigned long>(used / 1024), static_cast<unsigned long>(total / 1024),
+             static_cast<unsigned long>(pct), status,
+             prefs_save_failed ? ", prefs save failed" : "",
+             contacts_save_failed ? ", contacts save pending" : "");
+    return true;
+  }
+#endif
 
   // hook for variant-specific CLI processing
   if (board.handleCommand(command, sender_timestamp, reply)) {
@@ -2122,10 +2216,51 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
     return true;
   }
 
+#ifdef PIN_BUZZER
+  if (strcmp(command, "get buzzer") == 0) {
+    sprintf(reply, "> %s", _prefs.buzzer_quiet ? "off" : "on");
+    return true;
+  }
+  if (memcmp(command, "set buzzer ", 11) == 0) {
+    if (strcmp(&command[11], "on") == 0 || strcmp(&command[11], "off") == 0) {
+      _prefs.buzzer_quiet = strcmp(&command[11], "off") == 0;
+      savePrefs();
+      strcpy(reply, "OK");
+    } else {
+      strcpy(reply, "Error: state must be on or off");
+    }
+    return true;
+  }
+#endif
+
   if (memcmp(command, "set pin ", 8) == 0) {
     _prefs.ble_pin = atoi(&command[8]);
     savePrefs();
     sprintf(reply, "> pin is now %06d", _prefs.ble_pin);
+    return true;
+  }
+  if (strcmp(command, "set ble.name") == 0) {
+    _prefs.ble_name[0] = 0;
+    savePrefs();
+    sprintf(reply, "> BLE name reset to %s%s (reboot to apply)", BLE_NAME_PREFIX, _prefs.node_name);
+    return true;
+  }
+  if (memcmp(command, "set ble.name ", 13) == 0) {
+    if (AdvertDataParser::isValidName(&command[13])) {
+      StrHelper::strncpy(_prefs.ble_name, &command[13], sizeof(_prefs.ble_name));
+      savePrefs();
+      sprintf(reply, "> BLE name is now %s (reboot to apply)", _prefs.ble_name);
+    } else {
+      strcpy(reply, "Error, bad chars");
+    }
+    return true;
+  }
+  if (strcmp(command, "get ble.name") == 0) {
+    if (_prefs.ble_name[0]) {
+      sprintf(reply, "> %s", _prefs.ble_name);
+    } else {
+      sprintf(reply, "> %s%s", BLE_NAME_PREFIX, _prefs.node_name);
+    }
     return true;
   }
 
@@ -2181,23 +2316,6 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
   }
 #endif
 
-#if ENV_INCLUDE_GPS == 1
-  if (strcmp(command, "gps diag") == 0) {
-    LocationProvider* location = sensors.getLocationProvider();
-    if (location == NULL) {
-      strcpy(reply, "gps provider not found");
-    } else {
-      int prefix_len = snprintf(reply, 160, "req:%u ", _prefs.gps_enabled ? 1U : 0U);
-      if (prefix_len < 0 || prefix_len >= 160) {
-        reply[159] = 0;
-      } else {
-        location->formatDiagnostics(reply + prefix_len, 160 - prefix_len);
-      }
-    }
-    return true;
-  }
-#endif
-
   if (strcmp(command, "board") == 0) {
     strcpy(reply, board.getManufacturerName());
     return true;
@@ -2208,12 +2326,40 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
     return true;
   }
 
+  if (memcmp(command, "set adc.multiplier ", 19) == 0) {   // same as CommonCLI
+    float mult = atof(&command[19]);
+    if (mult < 0.0f || mult > 10.0f) {
+      strcpy(reply, "Error, must be from 0 to 10");
+    } else if (board.setAdcMultiplier(mult)) {
+      _prefs.adc_multiplier = mult;
+      savePrefs();
+      if (mult == 0.0f) {
+        strcpy(reply, "OK - using default board multiplier");
+      } else {
+        sprintf(reply, "OK - multiplier set to %.3f", mult);
+      }
+    } else {
+      strcpy(reply, "Error: unsupported");
+    }
+    return true;
+  }
+  if (strcmp(command, "get adc.multiplier") == 0) {
+    float mult = board.getAdcMultiplier();
+    if (mult == 0.0f) {
+      strcpy(reply, "Error: unsupported");
+    } else {
+      sprintf(reply, "> %.3f", mult);
+    }
+    return true;
+  }
+
   if (strcmp(command, "get tz.offset") == 0) {
-    sprintf(reply, "> %d", _prefs.tz_offset);
+    float q = _prefs.tz_offset * 4;
+    sprintf(reply, (q == (int)q && ((int)q & 1)) ? "> %.2f" : "> %.1f", _prefs.tz_offset);
     return true;
   }
   if (memcmp(command, "set tz.offset ", 14) == 0) {
-    int8_t tz = atof(&command[14]);
+    float tz = atof(&command[14]);
     if (tz < -12 || tz > 14) {
       strcpy(reply, "Error, must be from -12 to +14");
     } else {
@@ -2223,6 +2369,120 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
     }
     return true;
   }
+#ifdef DISPLAY_CLASS
+  if (memcmp(command, "set ui.show_clock", 17) == 0) {
+    _prefs.ui_show_clock = atoi(&command[17]) ? 1 : 0;
+    savePrefs();
+    sprintf(reply, "> now %d", _prefs.ui_show_clock);
+    return true;
+  }
+  if (memcmp(command, "set ui.auto_off_delay", 21) == 0) {
+    _prefs.ui_auto_off_delay = atoi(&command[21]);
+    savePrefs();
+    sprintf(reply, "> now %d seconds", _prefs.ui_auto_off_delay);
+    return true;
+  }
+  if (memcmp(command, "set ui.backlight_delay", 22) == 0) {
+    _prefs.ui_backlight_delay = atoi(&command[22]);
+    savePrefs();
+    if (_prefs.ui_backlight_delay >= 0)    
+      sprintf(reply, "> now %d seconds", _prefs.ui_backlight_delay);
+    else if (_prefs.ui_backlight_delay == -1)
+      sprintf(reply, "> now always on (-1)");
+    else
+      sprintf(reply, "> now disabled (<-1)");
+    return true;
+  }
+  if (memcmp(command, "set ui.backlight_on_keys", 24) == 0) {
+    _prefs.ui_backlight_on_keys = atoi(&command[24]);
+    savePrefs();
+    sprintf(reply, "> now %d", _prefs.ui_backlight_on_keys);
+    return true;
+  }
+  if (memcmp(command, "set ui.backlight_on_msgs", 24) == 0) {
+    _prefs.ui_backlight_on_msgs = atoi(&command[24]);
+    savePrefs();
+    sprintf(reply, "> now %d", _prefs.ui_backlight_on_msgs);
+    return true;
+  }
+  if (memcmp(command, "set ui.auto_off_blank", 21) == 0) {
+    _prefs.ui_auto_off_blank = atoi(&command[21]);
+    savePrefs();
+    sprintf(reply, "> now %d", _prefs.ui_auto_off_blank);
+    return true;
+  }
+  if (memcmp(command, "set ui.auto_off_keep_msgs", 25) == 0) {
+    _prefs.ui_auto_off_keep_msgs = atoi(&command[25]);
+    savePrefs();
+    sprintf(reply, "> now %d", _prefs.ui_auto_off_keep_msgs);
+    return true;
+  }
+  if (memcmp(command, "set ui.max_partial", 18) == 0) {
+    _prefs.ui_max_partial = atoi(&command[18]);
+    savePrefs();
+    sprintf(reply, "> now %d (applied at next screen wakeup)", _prefs.ui_max_partial);
+    return true;
+  }
+  if (memcmp(command, "set ui.nd_name", 14) == 0) {
+    _prefs.ui_nd_name = atoi(&command[14]);
+    savePrefs();
+    sprintf(reply, "> ui.nd_name is now %d", _prefs.ui_nd_name);
+    return true;
+  }
+  if (memcmp(command, "set ui.gps_action", 17) == 0) {
+    const char* v = &command[17];
+    while (*v == ' ') v++;
+    _prefs.ui_gps_action = (memcmp(v, "once", 4) == 0 || memcmp(v, "trigger", 7) == 0 || *v == '1') ? 1 : 0;   // anything else: toggle
+    savePrefs();
+    sprintf(reply, "> now %s", _prefs.ui_gps_action ? "once" : "toggle");
+    return true;
+  }
+  if (memcmp(command, "get ui.gps_action", 17) == 0) {
+    sprintf(reply, "> %s", _prefs.ui_gps_action ? "once" : "toggle");
+    return true;
+  }
+  if (memcmp(command, "get ui.show_clock", 17) == 0) {
+    sprintf(reply, "> %d", _prefs.ui_show_clock);
+    return true;
+  }
+  if (memcmp(command, "get ui.auto_off_delay", 21) == 0) {
+    sprintf(reply, "> %d seconds", _prefs.ui_auto_off_delay);
+    return true;
+  }
+  if (memcmp(command, "get ui.backlight_delay", 22) == 0) {
+    if (_prefs.ui_backlight_delay >= 0)    
+      sprintf(reply, "> %d seconds", _prefs.ui_backlight_delay);
+    else if (_prefs.ui_backlight_delay == -1)
+      sprintf(reply, "> always on (-1)");
+    else
+      sprintf(reply, "> disabled (<-1)");
+    return true;
+  }
+  if (memcmp(command, "get ui.backlight_on_keys", 24) == 0) {
+    sprintf(reply, "> %d", _prefs.ui_backlight_on_keys);
+    return true;
+  }
+  if (memcmp(command, "get ui.backlight_on_msgs", 24) == 0) {
+    sprintf(reply, "> %d", _prefs.ui_backlight_on_msgs);
+    return true;
+  }
+  if (memcmp(command, "get ui.auto_off_blank", 21) == 0) {
+    sprintf(reply, "> %d", _prefs.ui_auto_off_blank);
+    return true;
+  }
+  if (memcmp(command, "get ui.auto_off_keep_msgs", 25) == 0) {
+    sprintf(reply, "> %d", _prefs.ui_auto_off_keep_msgs);
+    return true;
+  }
+  if (memcmp(command, "get ui.max_partial", 18) == 0) {
+    sprintf(reply, "> %d", _prefs.ui_max_partial);
+    return true;
+  }
+  if (memcmp(command, "get ui.nd_name", 14) == 0) {
+    sprintf(reply, "> %d", _prefs.ui_nd_name);
+    return true;
+  }
+#endif
 
   return false;  // not handled
 }
@@ -2445,23 +2705,13 @@ void MyMesh::loop() {
 
   // is there are pending dirty contacts write needed?
   if (dirty_contacts_expiry && millisHasNowPassed(dirty_contacts_expiry)) {
-    saveContacts();
+    const bool saved = saveContacts();
+#ifdef ATLAS_COMPANION_STORAGE
+    dirty_contacts_expiry = saved ? 0 : futureMillis(30000);
+#else
+    (void)saved;
     dirty_contacts_expiry = 0;
-  }
-}
-
-bool MyMesh::advert() {
-  mesh::Packet* pkt;
-  if (_prefs.advert_loc_policy == ADVERT_LOC_NONE) {
-    pkt = createSelfAdvert(_prefs.node_name);
-  } else {
-    pkt = createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
-  }
-  if (pkt) {
-    sendZeroHop(pkt);
-    return true;
-  } else {
-    return false;
+#endif
   }
 }
 

@@ -1,4 +1,2 @@
-SHA-256 checksums for the supplied merged firmware images:
-
-147e70c2e6b73f8ad49a0df56d3a70d64a7ac0b5edcfb4329e930e171c899925  firmware/ATLAS-MeshCore-companion-USB-BLE-WiFi-merged.bin
-3075fce252e2d05b5befe55bce0587e7f6dc367e5abf48eea4eed0a43e615867  firmware/ATLAS-MeshCore-repeater-merged.bin
+a4a24d47d96df714b5b1f09fbce16b61d87f9ae9368c0268c565e34bb50eb307  firmware/ATLAS-MeshCore-1.19.0-companion-storage-merged.bin
+ff501895a0c73b861574fb92c4b7c62793c661afa4377b38d27824c9950de27b  firmware/ATLAS-MeshCore-1.19.0-repeater-tx-led-merged.bin
