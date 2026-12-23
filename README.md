@@ -10,8 +10,8 @@ Follow the [ATLAS MeshCore conversion guide](docs/ATLAS-MESHCORE-CONVERSION-GUID
 
 | Image | Role | Enabled connection methods |
 | --- | --- | --- |
-| `firmware/ATLAS-MeshCore-1.19.0-companion-storage-merged.bin` | Companion radio | USB serial, BLE, Wi-Fi TCP |
-| `firmware/ATLAS-MeshCore-1.19.0-repeater-tx-led-merged.bin` | Repeater | USB serial configuration/CLI; no companion BLE service |
+| `firmware/1.19/ATLAS-MeshCore-1.19.0-companion-merged.bin` | Companion radio | USB serial, BLE, Wi-Fi TCP |
+| `firmware/1.19/ATLAS-MeshCore-1.19.0-repeater-merged.bin` | Repeater | USB serial configuration/CLI; no companion BLE service |
 
 Both images use MeshCore 1.19.0 (commit `a2921870ce519bc05db29e1a8aa6d717ba19624c`) with [SX1262 AGC fix #3824](upstream-3824.patch). LoRa TX defaults to **17 dBm** with a **22 dBm** ceiling. Check the current setting with `get tx`. Use `set tx <dBm>` to change it without reflashing. Choose a level appropriate for your radio module, power supply, antenna and local limits.
 
@@ -19,7 +19,7 @@ A fresh Companion enables GPS for local fixes and leaves location sharing in adv
 
 ## Companion storage and Bluetooth update
 
-This Companion build uses a larger 1.875 MiB SPIFFS partition. It has one application slot and updates over USB. **Moving from the earlier 128 KiB layout requires a one-time flash erase.** Before erasing, [export your configuration in the MeshCore app](docs/ATLAS-MESHCORE-CONVERSION-GUIDE.md#back-up-in-the-app-before-upgrading). After flashing, import the items you want back. Keep your export private.
+This Companion build uses a larger 1.875 MiB SPIFFS partition. It has one application slot and updates over USB. **Moving from the earlier 128 KiB layout requires a one-time flash erase.** Before erasing, export your configuration in the MeshCore app. After flashing, import the items you want back. Keep your export private.
 
 BLE requests the highest SDK TX setting and an 8-second supervision timeout. Wi-Fi starts disabled on a fresh setup. To check storage use and recent save failures, run `get storage` in the Companion CLI. Use `get atlas.rf` to see the advertising and default BLE power levels and the negotiated timeout when available. The Repeater download is the existing TX LED build.
 
